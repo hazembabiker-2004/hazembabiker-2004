@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Refresh the all-public-repositories section in the profile README."""
+"""Refresh the public repositories area as a compact, polished project-card grid."""
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
-import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote
 
 OWNER = "hazembabiker-2004"
 PROFILE_REPO = OWNER
@@ -15,6 +16,21 @@ ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 START = "<!-- PROJECTS:START -->"
 END = "<!-- PROJECTS:END -->"
+LANGUAGE_BADGES = {
+    "JavaScript": ("javascript", "F7DF1E"),
+    "TypeScript": ("typescript", "3178C6"),
+    "Python": ("python", "3776AB"),
+    "Dart": ("dart", "0175C2"),
+    "C++": ("cplusplus", "00599C"),
+    "HTML": ("html5", "E34F26"),
+    "CSS": ("css3", "1572B6"),
+    "PHP": ("php", "777BB4"),
+    "Java": ("openjdk", "437291"),
+    "C#": ("sharp", "512BD4"),
+    "Go": ("go", "00ADD8"),
+    "Rust": ("rust", "DEA584"),
+    "Shell": ("gnubash", "4EAA25"),
+}
 
 
 def get_repositories() -> list[dict]:
@@ -26,28 +42,59 @@ def get_repositories() -> list[dict]:
     request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         repos = json.load(response)
-    return [r for r in repos if not r.get("private") and r.get("owner", {}).get("login", "").lower() == OWNER and r.get("name", "").lower() != PROFILE_REPO.lower()]
+    return [
+        repo for repo in repos
+        if not repo.get("private")
+        and repo.get("owner", {}).get("login", "").lower() == OWNER
+        and repo.get("name", "").lower() != PROFILE_REPO.lower()
+    ]
 
 
-def escape_markdown(text: str) -> str:
-    text = " ".join((text or "").split())
-    return text.replace("[", "\\[").replace("]", "\\]").replace("|", "\\|")
+def image_badge(src: str, alt: str, height: int = 20) -> str:
+    return f'<img src="{html.escape(src, quote=True)}" alt="{html.escape(alt, quote=True)}" height="{height}" />'
+
+
+def repository_card(repo: dict) -> str:
+    name = html.escape(str(repo.get("name") or "Repository"), quote=True)
+    url = html.escape(str(repo.get("html_url") or "#"), quote=True)
+    slug = quote(str(repo.get("name") or "repository"), safe="-_.")
+    description = html.escape(" ".join(str(repo.get("description") or "Public repository; description not added yet.").split()))
+    language = str(repo.get("language") or "")
+    badges = []
+    if language:
+        icon, color = LANGUAGE_BADGES.get(language, ("", "334155"))
+        badge_url = f"https://img.shields.io/badge/{quote(language, safe='')}-{color}?style=flat-square"
+        if icon:
+            badge_url += f"&logo={quote(icon, safe='')}&logoColor=white"
+        badges.append(image_badge(badge_url, language))
+    owner_slug = quote(OWNER, safe="-_.")
+    badges.append(image_badge(
+        f"https://img.shields.io/github/stars/{owner_slug}/{slug}?style=flat-square&label=stars&logo=github&labelColor=182230&color=2d4052",
+        f"GitHub stars for {name}",
+    ))
+    if repo.get("fork"):
+        badges.append(image_badge("https://img.shields.io/badge/FORK-334155?style=flat-square", "Fork"))
+    badge_row = " ".join(badges)
+    return (
+        f'<td width="50%" valign="top">'
+        f'<strong><a href="{url}">↗ {name}</a></strong>'
+        f'<p>{description}</p>'
+        f'<p>{badge_row}</p>'
+        f'</td>'
+    )
 
 
 def render(repos: list[dict]) -> str:
     if not repos:
         return "_No public projects found yet. | لا توجد مشاريع عامة ظاهرة حاليًا._"
     rows = []
-    for repo in repos:
-        name = escape_markdown(repo.get("name", "Repository"))
-        url = repo.get("html_url", "#")
-        description = escape_markdown(repo.get("description") or "Public repository; description not added yet.")
-        language = escape_markdown(repo.get("language") or "")
-        suffix = f" · `{language}`" if language else ""
-        fork = " · Fork" if repo.get("fork") else ""
-        rows.append(f"- **[{name}]({url})** — {description}{suffix}{fork}")
-    rows.append(f"\n[Browse all repositories on GitHub](https://github.com/{OWNER}?tab=repositories)")
-    return "\n".join(rows)
+    for start in range(0, len(repos), 2):
+        left = repository_card(repos[start])
+        right = repository_card(repos[start + 1]) if start + 1 < len(repos) else '<td width="50%"></td>'
+        rows.append(f"<tr>\n{left}\n{right}\n</tr>")
+    table = "<table>\n" + "\n".join(rows) + "\n</table>"
+    browse = f'<p align="center"><a href="https://github.com/{OWNER}?tab=repositories"><strong>Browse all repositories on GitHub →</strong></a></p>'
+    return table + "\n\n" + browse
 
 
 def main() -> None:
@@ -59,9 +106,9 @@ def main() -> None:
     updated = pattern.sub(f"{START}\n{projects}\n{END}", text)
     if updated != text:
         README.write_text(updated, encoding="utf-8")
-        print("Updated public projects section.")
+        print("Updated public project cards.")
     else:
-        print("Public projects section is already current.")
+        print("Public project cards are already current.")
 
 
 if __name__ == "__main__":
